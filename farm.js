@@ -72,12 +72,12 @@ const Farm = (() => {
 
   function start(i, sv) {
     const def = FARMS[i]; sv = sv || {};
-    const F = { i, def, map: null, box: null, plan: plan(def), money: sv.m || 0, earned: sv.e || 0, n: 0, paid: sv.p || 0, up: UPS.map((u, k) => Math.min(u.max, (sv.up || [])[k] || 0)), src: [], proc: [], desks: [], men: [], t: 0, ev: [], rate: sv.r || 0, sold: 0, R: Math.random,
-      me: { x: 1, z: 2, dx: 0, dz: 0, bag: [], cd: 0, face: 0 }, done: false, sold10: 0 };
+    const F = { i, def, map: null, box: null, plan: plan(def), money: sv.m || 0, earned: sv.e || 0, n: 0, paid: sv.p || 0, up: UPS.map((u, k) => Math.min(u.max, (sv.up || [])[k] || 0)), src: [], proc: [], desks: [], men: [], t: 0, ev: [], sold: 0, R: Math.random,
+      me: { x: 1, z: 2, dx: 0, dz: 0, bag: [], cd: 0, face: 0 }, done: false };
     F.map = site(def); F.box = []; F.sell = [...def.src.map(s => s[0]), ...def.proc.map(p => p[0])]; addSrc(F, 0); addDesk(F, 0); if (!sv.n) F.src[0].out = Math.min(4, F.src[0].out + 4);
-    for (let k = 0; k < Math.min(sv.n || 0, F.plan.length); k++) build(F, F.plan[k], true); F.n = Math.min(sv.n || 0, F.plan.length); return F;
+    for (let k = 0; k < Math.min(sv.n || 0, F.plan.length); k++) build(F, F.plan[k], true); F.n = Math.min(sv.n || 0, F.plan.length); F.desks.forEach(d => { d.cash = (sv.c || [])[d.i] || 0; }); return F;
   }
-  const pack = F => ({ m: Math.floor(F.money), e: Math.floor(F.earned), n: F.n, p: Math.floor(F.paid), up: F.up.slice(), r: +F.rate.toFixed(3), t: Date.now() });
+  const pack = F => ({ m: Math.floor(F.money), e: Math.floor(F.earned), n: F.n, p: Math.floor(F.paid), up: F.up.slice(), c: F.desks.map(d => Math.floor(d.cash)) });
 
   function addSrc(F, i) {
     const [item, kind, q] = F.def.src[i], g = GAP[kind], s = { type: 'src', i, item, kind, plan: q, lv: 1, ...F.map.S[i], out: 0, cd: 0, pads: [] };
@@ -136,7 +136,6 @@ const Farm = (() => {
     // payer l'emplacement sur lequel on se tient
     const s = next(F)[0]; F.paying = false;
     if (s && !me.run) { const [x, z] = padPos(F, s); if (near(me, x, z, 1.05) && F.money > 0) { const m = Math.min(F.money, s.cost - F.paid, Math.max(1, s.cost * dt / 1.3)); F.money -= m; F.paid += m; F.paying = true; if (F.paid >= s.cost - .01) { F.paid = 0; F.n++; build(F, s); } } }
-    if ((F.rt = (F.rt || 0) + dt) > 30) { F.rate = F.rate * .5 + .5 * F.sold10 / F.rt; F.rt = 0; F.sold10 = 0; }
   }
   function drive(F, s, dt) { // machine automatique : elle balaie le champ et remplit le dépôt
     const m = s.mach, w = 1.8, n = Math.max(1, Math.round((s.hh * 2 - .4) / w)), v = 2.3 * (1 + F.up[6] * .15), full = outCap(s) * 2; m.stop = s.out >= full; if (m.stop) return;
@@ -173,7 +172,7 @@ const Farm = (() => {
     if (man && d.stock[c.j] > 0) { if ((d.serve += dt) > .17) { d.serve = 0; d.stock[c.j]--; c.got++; c.wait = 0; F.ev.push({ e: 'serve', d, c, k: F.sell[c.j] }); } }
     else if (man && c.wait > 14 && !c.got) { const o = can.filter(j => d.stock[j] >= 2); if (o.length) { c.j = o[Math.floor(F.R() * o.length)]; c.q = Math.min(c.q, 3); c.wait = 0; } }
     else if (man && c.wait > 22 && c.got) c.q = c.got; // las d'attendre, il repart avec ce qu'il a
-    if (c.got >= c.q) { const m = Math.round(c.q * price(F, F.sell[c.j]) * (car ? 1.4 : 1) * (c.gold ? 3 : 1)); d.cash += m; F.earned += m; F.sold10 += m; F.sold += c.q; d.line.shift(); F.ev.push({ e: 'paid', d, c, m }); }
+    if (c.got >= c.q) { const m = Math.round(c.q * price(F, F.sell[c.j]) * (car ? 1.4 : 1) * (c.gold ? 3 : 1)); d.cash += m; F.earned += m; F.sold += c.q; d.line.shift(); F.ev.push({ e: 'paid', d, c, m }); }
   }
   function collect(F, dt) { let g = 0; for (const d of F.desks) if (d && d.cash > 0 && near(F.me, ...F.map.desk[d.i].mat, 1.3)) { const m = Math.min(d.cash, Math.max(1, d.cash * dt * 5, 25 * F.def.k * dt)); d.cash = d.cash - m < .5 ? 0 : d.cash - m; F.money += m; g += m; F.ev.push({ e: 'cash', d, m }); } return g; }
 
@@ -205,8 +204,6 @@ const Farm = (() => {
 
   const buyUp = (F, i) => { const c = upCost(F, i); if (F.up[i] >= UPS[i].max || F.money < c) return false; F.money -= c; F.up[i]++; return true; };
   const tick = (F, dt) => { step(F, dt); collect(F, dt); };
-  // Gains pendant l'absence : seulement si la ferme tourne sans toi, au quart du rythme, deux heures au plus.
-  const away = (sv, now) => sv && sv.r && sv.n >= 3 ? Math.floor(sv.r * .25 * Math.min(7200, Math.max(0, (now - sv.t) / 1000))) : 0;
 
   // Joueur automatique, pour mesurer le rythme de la progression.
   function bot(F) {
@@ -218,6 +215,6 @@ const Farm = (() => {
     if (!me.bag.length) me.full = false; if (!g) { me.dx = me.dz = 0; return; }
     const far = Math.hypot(g[0] - me.x, g[1] - me.z), [dx, dz] = route(F, me, ...g), l = Math.hypot(dx, dz) || 1; if (far < .5) me.dx = me.dz = 0; else { me.dx = dx / l; me.dz = dz / l; }
   }
-  return { ITEMS, FARMS, WORLDS, UPS, start, pack, step: tick, plan, next, padPos, pile, outCap, trayCap, pileCap, cap, wcap, price, upCost, buyUp, made, away, bot, near, route };
+  return { ITEMS, FARMS, WORLDS, UPS, start, pack, step: tick, plan, next, padPos, pile, outCap, trayCap, pileCap, cap, wcap, price, upCost, buyUp, made, bot, near, route };
 })();
 if (typeof module !== 'undefined') module.exports = Farm;
