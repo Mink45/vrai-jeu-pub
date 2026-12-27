@@ -8,7 +8,7 @@ const FarmView = ctx => {
     { grass: '#7fae5a', floor: '#c08a58', kind: 'dirt', wall: '#6b4a34', a: '#b8552f', sign: '#5a3a22', tree: '#c8702a', prop: 'hay' }, { grass: '#79c46a', floor: '#e8d9c4', kind: 'stone', wall: '#8a5fa8', a: '#c9689a', sign: '#6f3f94', tree: '#e58fb4' },
     { grass: '#5a9c48', floor: '#b98a58', kind: 'dirt', wall: '#6b4526', a: '#d08a2c', sign: '#3f6b2a', tree: '#1f7a48', pine: 1, prop: 'logs' }, { grass: '#8aa860', floor: '#c9c2b4', kind: 'stone', wall: '#7a5a3a', a: '#e0a01c', sign: '#c46a12', tree: '#2f7f4f', pine: 1, prop: 'logs' },
     { grass: '#8d8f86', floor: '#a59a8c', kind: 'dirt', wall: '#4a5263', a: '#7a55b8', sign: '#3a4152', tree: '#4a7a5a', pine: 1, prop: 'rocks' }];
-  let F = null, m = null, flip = 1, wide = 1, look = LOOK[0], ready = false, scene, cam, sun, still, pads, men = {}, prod = {}, icons = {}, fly = [], notes = [], gone = [], stick = null, time = 0, camX = 0, camZ = 0, pop = {}, D = 40, foc = 1, chain = 0, chainT = 0, cashT = 0, soil, sparkle = 0, M = {};
+  let F = null, m = null, flip = 1, wide = 1, look = LOOK[0], ready = false, scene, cam, sun, still, pads, men = {}, prod = {}, icons = {}, fly = [], notes = [], gone = [], stick = null, time = 0, camX = 0, camZ = 0, pop = {}, D = 40, foc = 1, chain = 0, chainT = 0, cashT = 0, soil, sparkle = 0, tapT = -9, M = {};
 
   // ---------- modèles ----------
   function person(o, carry) {
@@ -120,23 +120,25 @@ const FarmView = ctx => {
   const NAME = s => { const f = F.def; return { proc: () => f.proc[s.i][2], procUp: () => f.proc[s.i][2] + ' plus rapide', src: () => 'Récolte : ' + Farm.ITEMS[f.src[s.i][0]][0].toLowerCase(), srcUp: () => Farm.ITEMS[f.src[s.i][0]][0] + ' plus rapide', cashier: () => s.i ? 'Caissier du drive' : 'Caissier', hand: () => 'Ouvrier', drive: () => 'Drive pour les voitures', deskUp: () => 'Comptoirs plus grands', mach: () => { const q = f.src[s.i]; return ({ log: 'Abatteuse', rock: 'Pelleteuse' }[q[1]] || 'Moissonneuse') + (q[2].m === 'auto' ? ' automatique' : ' à conduire'); }, next: () => Farm.WORLDS.some(w => w.ids[w.ids.length - 1] === F.i) ? 'Grand trophée' : 'Lieu suivant' }[s.t](); };
   const ENG = k => ({ log: 'fell', rock: 'dig' }[k] || 'harv');
   const ICON = s => s.t === 'mach' ? ENG(F.def.src[s.i][1]) : s.t === 'cashier' ? 'cash' : s.t === 'hand' ? 'hand' : s.t === 'drive' ? 'truck' : s.t === 'next' || s.t === 'deskUp' ? 'bill' : s.t[0] === 'p' ? F.def.proc[s.i][0] : F.def.src[s.i][0];
-  const pic = k => icons[k] || photo(k); let pad = null;
-  function drawPad() {
-    const s = Farm.next(F)[0]; if (!s) { if (pad) { pads.remove(pad); pad = null; } return; }
-    if (!pad) { const c = document.createElement('canvas'); c.width = c.height = 256; const t = new T.CanvasTexture(c); t.encoding = T.sRGBEncoding; pad = new T.Mesh(new T.PlaneGeometry(2.3, 2.3), new T.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, side: T.DoubleSide })); pad.rotation.set(-Math.PI / 2, 0, Math.PI / 4); pad.c = c; pads.add(pad); }
-    const [x, z] = Farm.padPos(F, s), f = F.paid / s.cost, key = s.n + ':' + Math.round(f * 60); pad.position.set(x, .06, z); const ps = 1 + .04 * Math.sin(time * 4); pad.scale.set(ps * flip, ps, ps); if (pad.key === key) return; pad.key = key;
+  const SHORT = s => ({ mach: 'Machine', cashier: 'Caissier', hand: 'Ouvrier', drive: 'Drive', deskUp: 'Comptoirs', next: 'Suite' })[s.t] || Farm.ITEMS[(s.t[0] === 'p' ? F.def.proc : F.def.src)[s.i][0]][0];
+  const pic = k => icons[k] || photo(k), slots = [];
+  function drawPads() { for (let i = 0; i < 3; i++) drawPad(i, F.offers[i]); }
+  function drawPad(i, off) {
+    let pad = slots[i]; if (!off) { if (pad) pad.visible = false; return; } const s = off.s;
+    if (!pad) { const c = document.createElement('canvas'); c.width = c.height = 256; const t = new T.CanvasTexture(c); t.encoding = T.sRGBEncoding; pad = slots[i] = new T.Mesh(new T.PlaneGeometry(2.3, 2.3), new T.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, side: T.DoubleSide })); pad.rotation.set(-Math.PI / 2, 0, Math.PI / 4); pad.c = c; pads.add(pad); }
+    const [x, z] = Farm.padPos(F, s), f = off.paid / off.cost, aim = F.aim === s.n, key = s.n + ':' + Math.round(f * 60) + aim; pad.visible = true; pad.position.set(x, .06, z); const ps = 1 + .04 * Math.sin(time * 4); pad.scale.set(ps * flip, ps, ps); if (pad.key === key) return; pad.key = key;
     const g = pad.c.getContext('2d'); g.clearRect(0, 0, 256, 256); const rr = (a, b, w, h, r) => { g.beginPath(); g.moveTo(a + r, b); g.arcTo(a + w, b, a + w, b + h, r); g.arcTo(a + w, b + h, a, b + h, r); g.arcTo(a, b + h, a, b, r); g.arcTo(a, b, a + w, b, r); g.closePath(); };
-    rr(10, 10, 236, 236, 34); g.fillStyle = 'rgba(16,52,44,.62)'; g.fill(); g.save(); g.clip(); g.fillStyle = 'rgba(64,226,120,.8)'; g.fillRect(0, 256 - 256 * f, 256, 256 * f); g.restore(); g.lineWidth = 12; g.strokeStyle = '#4dff9a'; g.setLineDash([44, 22]); rr(10, 10, 236, 236, 34); g.stroke(); g.setLineDash([]);
+    rr(10, 10, 236, 236, 34); g.fillStyle = 'rgba(16,52,44,.62)'; g.fill(); g.save(); g.clip(); g.fillStyle = 'rgba(64,226,120,.8)'; g.fillRect(0, 256 - 256 * f, 256, 256 * f); g.restore(); g.lineWidth = 12; g.strokeStyle = aim ? '#ffd23f' : '#4dff9a'; g.setLineDash([44, 22]); rr(10, 10, 236, 236, 34); g.stroke(); g.setLineDash([]);
     g.drawImage(pic(ICON(s)), 58, 18, 140, 140); if (s.t.endsWith('Up')) { g.fillStyle = '#ffd23f'; g.strokeStyle = '#1b2440'; g.lineWidth = 6; g.beginPath(); g.moveTo(200, 40); g.lineTo(228, 78); g.lineTo(210, 78); g.lineTo(210, 112); g.lineTo(190, 112); g.lineTo(190, 78); g.lineTo(172, 78); g.closePath(); g.stroke(); g.fill(); }
-    g.font = '400 58px "Lilita One",Nunito,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = 12; g.strokeStyle = '#12382c'; const q = ctx.cash(Math.ceil(s.cost - F.paid)); g.strokeText(q, 128, 198); g.fillStyle = '#fff'; g.fillText(q, 128, 198); pad.material.map.needsUpdate = true;
+    g.font = '400 58px "Lilita One",Nunito,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = 12; g.strokeStyle = '#12382c'; const q = ctx.cash(Math.ceil(off.cost - off.paid)); g.strokeText(q, 128, 198); g.fillStyle = '#fff'; g.fillText(q, 128, 198); pad.material.map.needsUpdate = true;
   }
 
-  function start(i, sv) { if (!ready) init(); F = Farm.start(i, sv); m = F.map; flip = m.flip ? -1 : 1; scene.scale.x = flip; wide = 1; look = LOOK[i]; fly = []; notes = []; gone = []; stick = null; pad && (pad.key = ''); pop = {}; camX = F.me.x; camZ = F.me.z; scenery(); drawPad(); return F; }
+  function start(i, sv) { if (!ready) init(); F = Farm.start(i, sv); m = F.map; flip = m.flip ? -1 : 1; scene.scale.x = flip; wide = 1; look = LOOK[i]; fly = []; notes = []; gone = []; stick = null; slots.forEach(p => { p.key = ''; }); tapT = -9; pop = {}; camX = F.me.x; camZ = F.me.z; scenery(); drawPads(); return F; }
 
   // ---------- événements et mouvements ----------
   const at3 = (o, h) => ({ x: o.x, y: h, z: o.z });
   function step(dt) {
-    chainT -= dt; cashT -= dt; if (chainT < 0) chain = 0; Farm.step(F, dt); if (F.paying) { if (cashT <= 0) { cashT = .07; tone(500 + 500 * (F.paid / Farm.next(F)[0].cost), 0, .05, 'square', .1); const [x, z] = Farm.padPos(F, Farm.next(F)[0]); fly.push({ k: 'bill', a: at3(F.me, 1), b: { x, y: .1, z }, t: 0, d: .28 }); } }
+    chainT -= dt; cashT -= dt; if (chainT < 0) chain = 0; Farm.step(F, dt); if (F.paying) { if (cashT <= 0) { cashT = .07; tone(500 + 500 * (F.paying.paid / F.paying.cost), 0, .05, 'square', .1); const [x, z] = Farm.padPos(F, F.paying.s); fly.push({ k: 'bill', a: at3(F.me, 1), b: { x, y: .1, z }, t: 0, d: .28 }); } }
     let built = null;
     for (const e of F.ev) {
       const mine = e.a === F.me;
@@ -197,7 +199,7 @@ const FarmView = ctx => {
     }
     for (const c of gone) client(c, c.car);
     for (const f of fly) { if (f.t < 0) continue; const q = f.t / f.d, b = f.to ? { x: f.to.x, y: f.to === me ? Math.min(3, top) : 1.3, z: f.to.z } : f.b; put(f.k === 'bill' ? men.bill : prod[f.k], f.a.x + (b.x - f.a.x) * q, f.a.y + (b.y - f.a.y) * q + Math.sin(q * Math.PI) * (f.h || .9), f.a.z + (b.z - f.a.z) * q, q * 5, 0, 1.2, 0, 0); }
-    drawPad(); view(active); K.flush(); renderer.render(scene, cam); overlay(active);
+    drawPads(); view(active); K.flush(); renderer.render(scene, cam); overlay(active);
   }
   const turn = (a = 0, b) => { let d = (b - a) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return a + d * .25; };
   function client(c, car) { c.f = car ? c.fa : turn(c.f, c.fa || 0); if (car) { put(c.gold ? men.gold : men.cars[c.look], c.vx, c.mv ? Math.abs(Math.sin(time * 14)) * .03 : 0, c.vz, 0, 0, 1.12, 0, 0); for (let i = 0; i < Math.min(8, c.got); i++) put(prod[c.k || F.sell[c.j]], c.vx - 1.35 + (i % 4) * .28, .98 + Math.floor(i / 4) * .25, c.vz - .15 + (i % 2) * .3, 0, 0, 1.1, 0, 0); } else { put(men.who[c.look], c.vx, 0, c.vz, c.f, 0, SZ, c.id, c.mv ? .8 : 0); const k = c.k || F.sell[c.j]; for (let i = 0; i < Math.min(3, c.got); i++) put(prod[k], c.vx - Math.sin(c.f) * .45, .8 + i * prod[k].h, c.vz - Math.cos(c.f) * .45, c.f, 0, 1.05, 0, 0); } }
@@ -211,9 +213,13 @@ const FarmView = ctx => {
   const px = (x, y, z) => { V.set(x * flip, y, z).project(cam); return [(V.x + 1) / 2 * W, (1 - V.y) / 2 * H]; };
   function round(x, y, w, h, r) { cx.beginPath(); cx.moveTo(x + r, y); cx.arcTo(x + w, y, x + w, y + h, r); cx.arcTo(x + w, y + h, x, y + h, r); cx.arcTo(x, y + h, x, y, r); cx.arcTo(x, y, x + w, y, r); cx.closePath(); }
   function bubble(x, y, k, n, u, gold) { const w = (n === '' ? 1 : 1.75) * u, h = u; cx.fillStyle = gold ? '#ffd23f' : '#fffaf0'; cx.strokeStyle = '#cdbd98'; cx.lineWidth = u * .05; round(x - w / 2, y - h, w, h, u * .25); cx.fill(); cx.stroke(); cx.beginPath(); cx.moveTo(x - u * .13, y - 1); cx.lineTo(x, y + u * .2); cx.lineTo(x + u * .13, y - 1); cx.fill(); cx.drawImage(pic(k), x - w / 2 + u * .06, y - h + u * .06, u * .88, u * .88); if (n !== '') { cx.font = `400 ${u * .62}px "Lilita One",Nunito,sans-serif`; cx.fillStyle = '#4a3420'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(n, x + w * .24, y - h * .47); } }
+  function tag(x, y, s, u) { // panneau orange au-dessus de ce qui bloque
+    cx.font = `400 ${u * .58}px "Lilita One",Nunito,sans-serif`; const w = cx.measureText(s).width + u * .6; y += Math.sin(time * 3) * u * .06; cx.fillStyle = '#ff9a2e'; cx.strokeStyle = '#1b2440'; cx.lineWidth = u * .07; round(x - w / 2, y - u, w, u, u * .3); cx.fill(); cx.stroke(); cx.fillStyle = '#1b2440'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(s, x, y - u * .48);
+  }
   function overlay(active) {
     cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, W, H); cx.globalAlpha = 1; const u = H * foc / D / 2 * 1.02;
     for (const p of F.proc) if (p) p.needs.forEach((k, j) => { if (p.tray[j] < 1) { const [x, y] = px(p.ix + (j - (p.needs.length - 1) / 2) * 1.3, .9, p.iz); bubble(x, y, k, '', u * .8); } });
+    if (active) for (const j of Farm.jams(F)) { const o = j.o, land = o.pads && o.pads.length && !(o.mach && o.mach.auto), [x, y] = j.k === 's' || j.k === 'q' ? px(land ? o.x : o.ox, 1.9, land ? o.z : o.oz) : px(o.x, 3.1, o.z); tag(x, y, j.k === 'p' ? 'Débordée' : j.k === 'w' ? 'Attend : ' + Farm.ITEMS[j.item][0].toLowerCase() : land ? 'À récolter' : 'À transporter', u * .72); }
     for (const d of F.desks) if (d) { d.line.slice(0, d.i ? 3 : 4).reverse().forEach(c => { if (c.pos < .8 || c.vx === undefined) return; const [x, y] = px(c.vx, d.i ? 2.1 : 1.75, c.vz), f = c.slot === 0; bubble(x, y, F.sell[c.j], c.q - c.got, u * (f ? 1.05 : .72), c.gold); });
       if (!d.staff && !d.manned && d.line[0] && d.line[0].pos >= 1 && d.stock[d.line[0].j] > 0 && active) ring(...m.desk[d.i].spot, '#ffd23f'); }
     if (F.me.bag.length >= Farm.cap(F) + (F.me.ride ? 20 + F.up[6] * 6 : 0) && active) { const [x, y] = px(F.me.x, 2.1, F.me.z), s = sprite('MAX', 'red'); cx.drawImage(s, x + u * .5, y - u * .5, u * 1.3, u * 1.3 * s.height / s.width); }
@@ -225,7 +231,9 @@ const FarmView = ctx => {
 
   // Prochaine chose utile à faire : guide les premiers pas, puis signale ce qu'on peut construire.
   function hint() {
-    const s = Farm.next(F)[0], d = F.desks[0], me = F.me; if (s && F.money >= s.cost - F.paid && !(F.paying)) { F.say = `Construis : ${NAME(s)}`; return Farm.padPos(F, s); }
+    const d = F.desks[0], me = F.me, L = F.offers, rest = o => o.cost - o.paid, w = L.find(o => o.s.n === F.aim) || (L.length === 1 ? L[0] : null);
+    if (w && !F.paying) { if (F.money >= rest(w)) { F.say = `Construis : ${NAME(w.s)}`; return Farm.padPos(F, w.s); } if (time - tapT < 4) { F.say = `${NAME(w.s)} : encore ${ctx.cash(Math.ceil(rest(w) - F.money))}`; return Farm.padPos(F, w.s); } }
+    if (L.length > 1 && !w && F.n < 7 && !F.paying && L.some(o => F.money >= rest(o))) { F.say = 'Choisis ta prochaine amélioration'; return null; }
     F.say = ''; if (me.ride) F.rode = 1; const nm = !F.rode && F.fresh; if (nm) { F.say = 'Entre dans le champ : tu conduis la machine'; return [nm.x, nm.z]; } if (F.n > 1 + (F.def.first || 0)) return null;
     if (d.cash > 0 && (!d.line[0] || d.cash > 8 * F.def.k || !me.bag.length)) { F.say = "Ramasse l'argent"; return m.desk[0].mat; }
     if (!d.staff && d.line[0] && d.stock[d.line[0].j] > 0) { F.say = 'Tiens la caisse pour servir les clients'; return m.desk[0].spot; }
@@ -236,5 +244,5 @@ const FarmView = ctx => {
   // ---------- manette ----------
   const steer = (x, y) => { const l = Math.hypot(x, y), k = l > 1 ? 1 / l : 1; x *= k * flip; y *= k; F.me.dx = (x + y) * Math.SQRT1_2; F.me.dz = (y - x) * Math.SQRT1_2; };
   const pad2 = { down: (x, y) => { stick = { x, y, dx: 0, dy: 0 }; }, move: (x, y) => { if (!stick) return; let dx = (x - stick.x) / 58, dy = (y - stick.y) / 58; const l = Math.hypot(dx, dy); if (l > 1) { stick.x += (dx - dx / l) * 58; stick.y += (dy - dy / l) * 58; dx /= l; dy /= l; } stick.dx = dx; stick.dy = dy; l > .16 ? steer(dx * 1.35, dy * 1.35) : steer(0, 0); }, up: () => { stick = null; if (F) steer(0, 0); }, keys: (x, y) => { if (!stick) steer(x, y); } };
-  return { start, step: dt => { time += dt; step(dt); }, idle: dt => { time += dt; glide(dt); }, draw, pad: pad2, icon: Items.url, NAME, get F() { return F; } };
+  return { start, step: dt => { time += dt; step(dt); }, idle: dt => { time += dt; glide(dt); }, draw, pad: pad2, icon: Items.url, NAME, SHORT, face: s => { const k = ICON(s); return icons[k] ? icons[k].src || (icons[k].src = icons[k].toDataURL()) : Items.url(k); }, aim: n => { F.aim = F.aim === n && time - tapT > .3 ? -1 : n; tapT = time; }, get F() { return F; } };
 };

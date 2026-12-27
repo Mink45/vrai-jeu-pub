@@ -19,7 +19,7 @@
       for (const k in b.stars || {}) if (/^\d+$/.test(k)) a.stars[k] = Math.max(a.stars[k] || 0, Math.min(3, num(b.stars[k], 0)));
     }
     const q = o.ferme; if (q && typeof q === 'object') { // pour chaque ferme, on garde la partie la plus avancée
-      save.ferme.open = Math.max(save.ferme.open, Math.min(8, num(q.open, 1))); save.ferme.ex = Math.max(save.ferme.ex, Math.min(3, num(q.ex, 1))); (Array.isArray(q.f) ? q.f : []).slice(0, 11).forEach((a, i) => { const b = save.ferme.f[i]; if (a && typeof a === 'object' && (!b || num(a.e, 0) > b.e)) save.ferme.f[i] = { m: num(a.m, 0), e: num(a.e, 0), n: num(a.n, 0), p: num(a.p, 0), up: (Array.isArray(a.up) ? a.up : []).map(v => num(v, 0)), c: (Array.isArray(a.c) ? a.c : []).slice(0, 2).map(v => num(v, 0)) }; });
+      save.ferme.open = Math.max(save.ferme.open, Math.min(8, num(q.open, 1))); save.ferme.ex = Math.max(save.ferme.ex, Math.min(3, num(q.ex, 1))); (Array.isArray(q.f) ? q.f : []).slice(0, 11).forEach((a, i) => { const b = save.ferme.f[i]; if (a && typeof a === 'object' && (!b || num(a.e, 0) > b.e)) save.ferme.f[i] = { m: num(a.m, 0), e: num(a.e, 0), n: num(a.n, 0), p: num(a.p, 0), d: Array.isArray(a.d) ? a.d.slice(0, 40).map(v => num(v, 0)) : undefined, o: Array.isArray(a.o) ? a.o.slice(0, 3).map(v => (Array.isArray(v) ? v : []).slice(0, 3).map(x => num(x, 0))) : undefined, up: (Array.isArray(a.up) ? a.up : []).map(v => num(v, 0)), c: (Array.isArray(a.c) ? a.c : []).slice(0, 2).map(v => num(v, 0)) }; });
     }
     const w = o.mont; if (w && typeof w === 'object') { save.mont.open = Math.max(save.mont.open, Math.min(4, num(w.open, 1))); (Array.isArray(w.f) ? w.f : []).slice(0, 4).forEach((a, i) => { const b = save.mont.f[i]; if (!a || typeof a !== 'object' || b && num(a.e, 0) <= b.e) return; const c = { c: (Array.isArray(a.c) ? a.c : []).slice(0, 24).map(v => Math.min(11, num(v, 0))) }; for (const k of ['m', 'e', 'w', 'v', 'b', 'd']) c[k] = num(a[k], 0); for (const k of ['h', 'l']) c[k] = Math.max(1, num(a[k], 1)); save.mont.f[i] = c; }); }
     UP.forEach((u, i) => save.up[i] = Math.min(u.max, Math.max(save.up[i], num((o.up || [])[i], 0))));
@@ -259,7 +259,7 @@
     const h = mode === 'home'; $('coins').textContent = coins(); $('pauseB').hidden = $('prog').hidden = h; $('where').hidden = h || flashT <= 0; $('soundB').hidden = !h; $('gap').hidden = !h; $('home').hidden = !h;
     $('waves').style.opacity = save.mute ? 0 : 1; $('soundB').setAttribute('aria-label', save.mute ? 'Activer le son' : 'Couper le son');
     const g = prog(); $('playB').textContent = `Jouer, niveau ${g.lvl}`; $('best').textContent = `Record sans fin : ${g.wave} vague${g.wave > 1 ? 's' : ''}`; $('best').hidden = !g.wave; for (const k of GAMES) $('g-' + k).setAttribute('aria-pressed', save.game === k);
-    const fe = save.game === 'ferme', mo = save.game === 'mont', id = fe || mo; $('say').hidden = $('upB').hidden = $('mb').hidden = true; $('endB').hidden = $('shopB').hidden = id; $('more').style.gridTemplateColumns = id ? '1fr' : ''; $('lvB').textContent = fe ? 'Mes lieux' : mo ? 'Mes montagnes' : 'Niveaux'; $('coinP').toggleAttribute('data-bill', id);
+    const fe = save.game === 'ferme', mo = save.game === 'mont', id = fe || mo; $('say').hidden = $('ch').hidden = $('upB').hidden = $('mb').hidden = true; $('say').removeAttribute('data-low'); $('endB').hidden = $('shopB').hidden = id; $('more').style.gridTemplateColumns = id ? '1fr' : ''; $('lvB').textContent = fe ? 'Mes lieux' : mo ? 'Mes montagnes' : 'Niveaux'; $('coinP').toggleAttribute('data-bill', id);
     if (id) { $('best').hidden = false; $('coins').textContent = cash(fe ? (FG ? FG.money : 0) : (MG ? MG.money : 0)); }
     if (fe) { const n = FG ? FG.n : 0; $('playB').textContent = n ? 'Reprendre' : 'Ouvrir'; $('best').textContent = `${Farm.FARMS[save.ferme.cur].name}, ${n} construction${n > 1 ? 's' : ''} sur ${FG ? FG.plan.length : 0}`; $('upB').hidden = h; return; }
     if (mo) { $('playB').textContent = MG && MG.bought ? 'Reprendre' : 'Démarrer'; $('best').textContent = MG ? `${MG.def.name}, étage ${MG.h} sur ${MG.def.top}` : ''; $('mb').hidden = h; return; }
@@ -274,9 +274,15 @@
   const cash = v => { v = Math.floor(v); const f = (x, u) => (x < 100 ? (Math.floor(x * 10) / 10).toString().replace('.', ',') : Math.floor(x)) + u; return v < 1e4 ? String(v) : v < 1e6 ? f(v / 1e3, 'k') : v < 1e9 ? f(v / 1e6, 'M') : v < 1e12 ? f(v / 1e9, 'Md') : f(v / 1e12, 'Bn'); };
   function keep(up) { if (mode !== 'run') return; // rien n'avance hors de la partie
     if (MG) { save.mont.f[save.mont.cur] = Mount.pack(MG); localSave(); return; } if (!FG) return; const q = save.ferme.f[save.ferme.cur]; if (q && q.e > FG.earned + 1) return; save.ferme.f[save.ferme.cur] = Farm.pack(FG); localSave(); if (up || (fcT += 5) >= 60) { fcT = 0; } }
-  let hudT = 0;
+  let hudT = 0, chKey = '';
+  function choices(L) { // les améliorations au choix, en haut de l'écran : toucher en montre une au sol
+    const on = L.length > 1 && veil.hidden; $('ch').hidden = !on; $('say').toggleAttribute('data-low', on); if (!on) return; const key = FG.i + ':' + L.map(o => o.s.n).join();
+    if (key !== chKey) { chKey = key; $('ch').innerHTML = L.map(o => `<button data-n="${o.s.n}" aria-label="${FV.NAME(o.s)}"><i></i><img alt="" src="${FV.face(o.s)}"><b>${FV.SHORT(o.s)}</b><span></span></button>`).join(''); }
+    L.forEach((o, i) => { const b = $('ch').children[i], t = (o.s.t.endsWith('Up') ? '▲ ' : '') + cash(Math.ceil(o.cost - o.paid)); if (b.lastChild.textContent !== t) b.lastChild.textContent = t; b.firstChild.style.transform = `scaleX(${o.paid / o.cost})`; b.toggleAttribute('data-off', FG.money < o.cost - o.paid); b.setAttribute('aria-pressed', FG.aim === o.s.n); });
+  }
+  $('ch').onclick = e => { const b = e.target.closest('button'); if (!b || !FG || mode !== 'run' || paused) return; wake(); snd.tap(); FV.aim(+b.dataset.n); hudT = -1; };
   function farmHud() {
-    if (time - hudT < .08 && time >= hudT) return; hudT = time; const s = Farm.next(FG)[0]; $('coins').textContent = cash(FG.money); $('bar').style.transform = `scaleX(${FG.n / FG.plan.length})`; const ln = s ? FV.NAME(s) : 'Tout est construit'; $('lbl').textContent = ln; $('lbl').style.fontSize = ln.length > 21 ? '14px' : '';
+    if (time - hudT < .08 && time >= hudT) return; hudT = time; const L = FG.offers, at = L.find(o => Farm.near(FG.me, ...Farm.padPos(FG, o.s), 1.6)) || (L.length === 1 ? L[0] : null); $('coins').textContent = cash(FG.money); $('bar').style.transform = `scaleX(${FG.n / FG.plan.length})`; const ln = at ? FV.NAME(at.s) : L.length ? `${FG.n} sur ${FG.plan.length}` : 'Tout est construit'; choices(L); $('lbl').textContent = ln; $('lbl').style.fontSize = ln.length > 21 ? '14px' : '';
     $('say').hidden = !FG.say || !veil.hidden || flashT > 0; if (FG.say) $('say').textContent = FG.say; $('upB').toggleAttribute('data-can', Farm.UPS.some((u, i) => (i < 6 || FG.mach) && FG.up[i] < u.max && FG.money >= Farm.upCost(FG, i)));
   }
   function farmUps() {

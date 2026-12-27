@@ -72,12 +72,50 @@ const Farm = (() => {
 
   function start(i, sv) {
     const def = FARMS[i]; sv = sv || {};
-    const F = { i, def, map: null, box: null, plan: plan(def), money: sv.m || 0, earned: sv.e || 0, n: 0, paid: sv.p || 0, up: UPS.map((u, k) => Math.min(u.max, (sv.up || [])[k] || 0)), src: [], proc: [], desks: [], men: [], t: 0, ev: [], sold: 0, R: Math.random,
+    const F = { i, def, map: null, box: null, plan: plan(def), money: sv.m || 0, earned: sv.e || 0, n: 0, has: [], offers: [], aim: -1, jam: {}, jamT: 0, up: UPS.map((u, k) => Math.min(u.max, (sv.up || [])[k] || 0)), src: [], proc: [], desks: [], men: [], t: 0, ev: [], sold: 0, R: Math.random,
       me: { x: 1, z: 2, dx: 0, dz: 0, bag: [], cd: 0, face: 0 }, done: false };
     F.map = site(def); F.box = []; F.sell = [...def.src.map(s => s[0]), ...def.proc.map(p => p[0])]; addSrc(F, 0); addDesk(F, 0); if (!sv.n) F.src[0].out = Math.min(4, F.src[0].out + 4);
-    for (let k = 0; k < Math.min(sv.n || 0, F.plan.length); k++) build(F, F.plan[k], true); F.n = Math.min(sv.n || 0, F.plan.length); F.desks.forEach(d => { d.cash = (sv.c || [])[d.i] || 0; }); return F;
+    for (const s of F.plan) if ((Array.isArray(sv.d) ? sv.d.includes(s.n) : s.n < (sv.n || 0)) && ready(F, s, true)) build(F, s, true); // sans « d », sauvegarde d'avant : les n premières
+    for (const [n, p, r] of sv.o || []) { const s = F.plan[n], c = F.plan[r]; if (s && c && !F.has[n] && F.offers.length < 3 && free(F, s)) F.offers.push({ s, r, cost: c.cost, paid: Math.min(p || 0, c.cost - 1), hold: false }); }
+    offer(F); if (sv.p && !sv.o && F.offers[0]) F.offers[0].paid = Math.min(sv.p, F.offers[0].cost - 1); F.desks.forEach(d => { d.cash = (sv.c || [])[d.i] || 0; }); return F;
   }
-  const pack = F => ({ m: Math.floor(F.money), e: Math.floor(F.earned), n: F.n, p: Math.floor(F.paid), up: F.up.slice(), c: F.desks.map(d => Math.floor(d.cash)) });
+  const pack = F => ({ m: Math.floor(F.money), e: Math.floor(F.earned), n: F.n, d: F.plan.filter(s => F.has[s.n]).map(s => s.n), o: F.offers.map(o => [o.s.n, Math.floor(o.paid), o.r]), up: F.up.slice(), c: F.desks.map(d => Math.floor(d.cash)) });
+
+  // ---------- choix des constructions ----------
+  // Les premières sont guidées, puis jusqu'à trois emplacements attendent en même temps. Une offre reste jusqu'à ce qu'on la construise.
+  const GUIDE = 4, FAM = { src: 'r', srcUp: 'r', mach: 'r', proc: 'p', procUp: 'p' };
+  function ready(F, s, load) { // ce dont la construction dépend est-il déjà là ?
+    if (F.plan.some(q => q.n < s.n && q.t === s.t && (q.i === s.i || s.t === 'hand') && !F.has[q.n])) return false;
+    if (s.t === 'srcUp' || s.t === 'mach') return !!F.src[s.i]; if (s.t === 'procUp') return !!F.proc[s.i]; if (s.t === 'cashier') return !!F.desks[s.i];
+    return load ? true : s.t === 'proc' ? F.def.proc[s.i][1].every(k => made(F, k)) : s.t === 'next' ? F.n === F.plan.length - 1 : true;
+  }
+  const free = (F, s) => { const [x, z] = padPos(F, s); return ready(F, s) && F.offers.every(o => { const [a, b] = padPos(F, o.s); return o.s !== s && Math.hypot(a - x, b - z) > 2.5; }); };
+  // Le prix suit le rang de l'offre, pas la construction : les trois choix coûtent à peu près pareil et le total du lieu ne change pas.
+  function offer(F, at = F.offers.length) { // complète les offres : d'abord ce qui bloque, sinon la suite du plan en variant les genres
+    while (F.offers.length < (F.n < GUIDE ? 1 : 3)) {
+      const C = F.plan.filter(s => !F.has[s.n] && free(F, s)).slice(0, 6); if (!C.length) return; let s = C[0];
+      if (F.n >= GUIDE) { const best = C.map(s => [ease(F, s), s]).sort((a, b) => b[0] - a[0])[0]; s = best[0] >= 3 ? best[1] : C.find(s => F.offers.every(o => (FAM[o.s.t] || 'e') !== (FAM[s.t] || 'e'))) || s; }
+      const r = Math.min(F.n + F.offers.length, F.plan.length - 1); // chaque rang de prix ne sert qu'une fois
+      F.offers.splice(at, 0, { s, r, cost: F.plan[r].cost, paid: 0, hold: near(F.me, ...padPos(F, s), 1.3) }); at = F.offers.length;
+    }
+  }
+  // Ce qui bloque : pN machine débordée, wN machine qui attend un produit, sN dépôt ou champ que personne ne vide. Valeur : depuis combien de secondes.
+  const stockOf = s => s.pads && s.pads.length && !(s.mach && s.mach.auto) ? s.pads.filter(q => q.g >= 1).length / s.pads.length : s.out / outCap(s);
+  const rare = (F, k) => { const w = wants(F, k); return !!w && w.f < .5; }, maker = (F, k) => F.src.find(s => s && s.item === k) || F.proc.find(p => p && p.item === k);
+  function watch(F, dt) {
+    if ((F.jamT += dt) < .25) return; const t = F.jamT, J = F.jam; F.jamT = 0; const set = (k, on) => { J[k] = Math.max(0, Math.min(12, (J[k] || 0) + (on ? t : -t * .6))); };
+    for (const p of F.proc) if (p) { const r = rare(F, p.item); set('p' + p.i, r && p.busy && p.tray.every(v => v >= trayCap(F, p) * .7)); p.miss = p.tray.findIndex(v => v < 1); set('w' + p.i, r && p.miss >= 0 && p.out < outCap(p)); if (p.miss >= 0) p.lack = p.needs[p.miss]; }
+    for (const s of [...F.src, ...F.proc]) if (s) set((s.type === 'src' ? 's' : 'q') + s.i, stockOf(s) >= .85 && rare(F, s.item));
+  }
+  function ease(F, s) { // de combien cette construction soulage-t-elle ce qui bloque ?
+    const J = F.jam; let v = 0; if (s.t === 'procUp') v = J['p' + s.i] || 0;
+    if (s.t === 'hand') for (const k in J) if (k[0] === 's' || k[0] === 'q') v = Math.max(v, J[k]);
+    for (const p of F.proc) if (p && p.lack) { const o = maker(F, p.lack), w = J['w' + p.i] || 0; if (!o) continue; if (stockOf(o) > .5) { if (s.t === 'hand') v = Math.max(v, w); } else if (o.type === 'src' ? (s.t === 'srcUp' || s.t === 'mach') && s.i === o.i : s.t === 'procUp' && s.i === o.i && !(J['w' + o.i] > 2)) v = Math.max(v, w); }
+    return v;
+  }
+  function jams(F) { // les deux blocages les plus longs, pour les panneaux
+    if (F.n < GUIDE) return []; return Object.keys(F.jam).filter(k => F.jam[k] > 8).sort((a, b) => F.jam[b] - F.jam[a]).slice(0, 2).map(k => { const o = (k[0] === 's' ? F.src : F.proc)[k[1]]; return { k: k[0], o, item: k[0] === 'w' ? o.lack : o.item }; });
+  }
 
   function addSrc(F, i) {
     const [item, kind, q] = F.def.src[i], g = GAP[kind], s = { type: 'src', i, item, kind, plan: q, lv: 1, ...F.map.S[i], out: 0, cd: 0, pads: [] };
@@ -85,15 +123,16 @@ const Farm = (() => {
     s.grow = (kind === 'crop' ? 8 : 13) * Math.max(1, s.pads.length / (kind === 'crop' ? 15 : 6)) ** .7; F.src[i] = s; return s;
   }
   function addProc(F, i) { const [item, needs, name] = F.def.proc[i], p = F.proc[i] = { type: 'proc', i, item, needs, name, lv: 1, ...F.map.P[i], tray: needs.map(() => 0), out: 0, w: 0 }; F.box.push([p.x, p.z, 1.15, 1.15]); return p; }
-  function addDesk(F, i) { return F.desks[i] = { i, lv: 1, stock: F.sell.map(() => 0), line: [], staff: false, cash: 0, cd: 1, serve: 0, bye: [] }; }
+  function addDesk(F, i) { return F.desks[i] = { i, lv: 1 + F.plan.filter(s => s.t === 'deskUp' && F.has[s.n]).length, stock: F.sell.map(() => 0), line: [], staff: false, cash: 0, cd: 1, serve: 0, bye: [] }; }
   function build(F, s, quiet) {
+    F.has[s.n] = true; F.n++;
     if (s.t === 'src') addSrc(F, s.i); if (s.t === 'srcUp') F.src[s.i].lv++; if (s.t === 'mach') { const q = F.src[s.i]; q.mach = { auto: q.plan.m === 'auto', x: q.e ? q.x + q.hw - 1 : q.x, z: q.e ? q.z : q.z + q.hh - 1, face: 0, lane: 0, dir: 1 }; F.mach = true; if (q.mach.auto) q.mach.z = q.z - q.hh + 1; } if (s.t === 'proc') addProc(F, s.i); if (s.t === 'procUp') F.proc[s.i].lv++;
     if (s.t === 'cashier') F.desks[s.i].staff = true; if (s.t === 'drive') addDesk(F, 1); if (s.t === 'deskUp') F.desks.forEach(d => d.lv++);
     if (s.t === 'hand') F.men.push({ x: F.map.hand[0], z: F.map.hand[1], bag: [], st: 'idle', cd: 0, wait: 0, face: 0, id: F.men.length }); if (s.t === 'next') F.done = true;
     if (!quiet) F.ev.push({ e: 'build', s });
   }
   const outCap = s => s.type === 'src' ? (s.mach ? 16 : 6) + s.lv * 4 : 4 + s.lv * 4, trayCap = (F, p) => (F.mach ? 10 : 4) + p.lv * 4, pileCap = (F, d) => (F.mach ? 12 : 6) + d.lv * 4, price = (F, k) => ITEMS[k][1] * F.def.k * (1 + F.up[2] * .1);
-  const next = F => F.plan.slice(F.n, F.n + 1), cap = F => 5 + F.up[0] * 2, wcap = F => 3 + F.up[4];
+  const cap = F => 5 + F.up[0] * 2, wcap = F => 3 + F.up[4];
   const near = (a, x, z, r) => (a.x - x) ** 2 + (a.z - z) ** 2 < r * r;
   const made = (F, k) => F.src.some(s => s && s.item === k) || F.proc.some(p => p && p.item === k && p.needs.every(q => made(F, q)));
 
@@ -133,9 +172,13 @@ const Farm = (() => {
     for (const w of F.men) work(F, w, dt);
     for (const d of F.desks) if (d) desk(F, d, dt);
 
-    // payer l'emplacement sur lequel on se tient
-    const s = next(F)[0]; F.paying = false;
-    if (s && !me.run) { const [x, z] = padPos(F, s); if (near(me, x, z, 1.05) && F.money > 0) { const m = Math.min(F.money, s.cost - F.paid, Math.max(1, s.cost * dt / 1.3)); F.money -= m; F.paid += m; F.paying = true; if (F.paid >= s.cost - .01) { F.paid = 0; F.n++; build(F, s); } } }
+    // payer l'emplacement sur lequel on se tient ; s'il vient d'apparaître sous nos pieds, il faut d'abord bouger
+    watch(F, dt); F.paying = null; if (me.run) for (const o of F.offers) o.hold = false;
+    const o = me.run ? null : F.offers.find(o => !o.hold && near(me, ...padPos(F, o.s), 1.05));
+    if (o && F.money > 0) {
+      const c = o.cost, m = Math.min(F.money, c - o.paid, Math.max(1, c * dt / 1.3)); F.money -= m; o.paid += m; F.paying = o;
+      if (o.paid >= c - .01) { const at = F.offers.indexOf(o); F.offers.splice(at, 1); if (F.aim === o.s.n) F.aim = -1; build(F, o.s); offer(F, at); }
+    }
   }
   function drive(F, s, dt) { // machine automatique : elle balaie le champ et remplit le dépôt
     const m = s.mach, w = 1.8, n = Math.max(1, Math.round((s.hh * 2 - .4) / w)), v = 2.3 * (1 + F.up[6] * .15), full = outCap(s) * 2; m.stop = s.out >= full; if (m.stop) return;
@@ -206,15 +249,17 @@ const Farm = (() => {
   const tick = (F, dt) => { step(F, dt); collect(F, dt); };
 
   // Joueur automatique, pour mesurer le rythme de la progression.
-  function bot(F) {
-    const me = F.me, s = next(F)[0], C = cap(F); for (let i = 0; i < UPS.length; i++) if ((i < 6 || F.mach) && F.up[i] < UPS[i].max && F.money > upCost(F, i) * 1.5 && upCost(F, i) < (s ? s.cost * .5 : 1e12)) buyUp(F, i);
+  function bot(F, how) { // how : 'plan' (par défaut), 'malin' (ce qui bloque d'abord), 'contre' (l'inverse), 'hasard'
+    if (!F.offers.includes(F.goal)) { const L = F.offers.slice(); F.goal = how === 'hasard' ? L[Math.floor(F.R() * L.length)] : L.sort((a, b) => (how === 'malin' ? ease(F, b.s) - ease(F, a.s) : how === 'contre' ? ease(F, a.s) - ease(F, b.s) : 0) || a.s.n - b.s.n)[0]; }
+    if (how === 'malin' && F.goal && !F.goal.paid) { const b = F.offers.map(o => [ease(F, o.s), o]).sort((a, b) => b[0] - a[0])[0]; if (b[0] > 5 && b[0] > ease(F, F.goal.s) + 3) F.goal = b[1]; }
+    const me = F.me, o = F.goal, s = o && { ...o.s, cost: o.cost }, C = cap(F); for (let i = 0; i < UPS.length; i++) if ((i < 6 || F.mach) && F.up[i] < UPS[i].max && F.money > upCost(F, i) * 1.5 && upCost(F, i) < (s ? s.cost * .5 : 1e12)) buyUp(F, i);
     const rich = F.desks.find(d => d && d.cash > (s ? s.cost * .15 : 50)); let g;
-    if (s && F.money >= s.cost - F.paid) g = padPos(F, s); else if (rich) g = F.map.desk[rich.i].mat;
+    if (s && F.money >= s.cost - o.paid) g = o.hold ? [0, 0] : padPos(F, s); else if (rich) g = F.map.desk[rich.i].mat;
     else if (me.bag.length && (me.full || me.bag.length >= (me.ride ? C + 20 + F.up[6] * 6 : C))) { me.full = true; const w = wants(F, me.bag[me.bag.length - 1]); g = w ? [w.x, w.z] : [0, 0]; if (!w) me.bag.length = 0; }
     else { me.full = false; const d = F.desks.find(d => d && !d.staff && d.line[0] && d.line[0].pos >= 1 && d.stock[d.line[0].j] > 0); if (d) g = F.map.desk[d.i].spot; else { const o = [...F.src, ...F.proc].filter(s => s && wants(F, s.item) && (s.out > 0 || s.pads && s.pads.some(q => q.g >= 1))).sort((a, b) => wants(F, a.item).f - wants(F, b.item).f)[0]; if (o) { const q = o.out < 1 && o.pads && o.pads.filter(q => q.g >= 1).sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z))[0]; g = q ? [q.x, q.z] : [o.ox, o.oz]; } else if (me.bag.length) me.full = true; } }
     if (!me.bag.length) me.full = false; if (!g) { me.dx = me.dz = 0; return; }
     const far = Math.hypot(g[0] - me.x, g[1] - me.z), [dx, dz] = route(F, me, ...g), l = Math.hypot(dx, dz) || 1; if (far < .5) me.dx = me.dz = 0; else { me.dx = dx / l; me.dz = dz / l; }
   }
-  return { ITEMS, FARMS, WORLDS, UPS, start, pack, step: tick, plan, next, padPos, pile, outCap, trayCap, pileCap, cap, wcap, price, upCost, buyUp, made, bot, near, route };
+  return { ITEMS, FARMS, WORLDS, UPS, start, pack, step: tick, plan, jams, padPos, pile, outCap, trayCap, pileCap, cap, wcap, price, upCost, buyUp, made, bot, near, route };
 })();
 if (typeof module !== 'undefined') module.exports = Farm;
